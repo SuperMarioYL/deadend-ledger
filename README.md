@@ -19,7 +19,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/SuperMarioYL/deadend-ledger.svg)](https://pkg.go.dev/github.com/SuperMarioYL/deadend-ledger)
 [![license](https://img.shields.io/badge/license-MIT-e656af?style=flat-square)](LICENSE)
 
-`v0.2.0` · [演示记录](docs/demo-results.json) · [十分钟上手](#快速开始)
+`v0.3.0` · [演示记录](docs/demo-results.json) · [十分钟上手](#快速开始)
 
 ## <img src="https://cdn.jsdelivr.net/npm/@tabler/icons@3.34.1/icons/outline/flag-x.svg" height="18" alt=""> 为什么使用
 
@@ -62,7 +62,7 @@ cd deadend-ledger && go build .
 
 ## 快速开始
 
-下面每一步都可以在自带的夹具仓库上复现:`examples/fixture-demo.sh` 会构建 CLI、创建一个 token 刷新方案已经失败的 `authservice` 夹具,并完整跑一遍记录、查看与注入。
+下面每一步都可以在自带的夹具仓库上复现:`examples/fixture-demo.sh` 会构建 CLI、创建一个 token 刷新方案已经失败的 `authservice` 夹具,并完整跑一遍记录、查看与注入。夹具里的 `TestTokenRefresh` 会真实失败;记录墓碑时直接运行 `go test` 并把它的失败输出作为证据摘录。
 
 **1. 初始化仓库** —— 创建 `.deadend/ledger.jsonl`,并把 SessionStart 与 UserPromptSubmit 两行 hook 合入 `.claude/settings.json`(先展示 diff;已有配置原样保留):
 
@@ -135,7 +135,7 @@ The following approach(es) already failed in this repo. Do NOT retry them unless
 [tombstone #3] use client-side token refresh
   scope: internal/auth/token.go, TestTokenRefresh
   evidence: failing_test | go test ./internal/auth -run TestTokenRefresh (observed 2026-10-15)
-  excerpt: --- FAIL: TestTokenRefresh (0.00s) token_test.go:11: refresh loop re-entered: token used to refresh itself, next expiry moved backwards. 2 attempts, 2 failures this session. FAIL FAIL authservice/internal/auth 0.312s FAIL
+  excerpt: --- FAIL: TestTokenRefresh (0.00s) token_test.go:12: refresh loop invariant broken: client-side token refresh breaks the loop: internal/auth/store.go:88: open ~/.authcache: permission denied FAIL FAIL authservice/internal/auth 0.328s FAIL
   do-not-retry unless: the auth backend accepts idempotent refresh (tracked as AUTH-214)
 [tombstone #1] cache access tokens on disk at ~/.authcache
   scope: internal/auth/store.go
@@ -189,7 +189,9 @@ $ deadend inject --context "fix the flaky retry in the download queue" | wc -c
 }
 ```
 
-字段语义:`id` 由 approach + locator 哈希得出,同一失败重复记录会被拒绝(已复活的那一枚除外,再次失败会重新激活);`scope` 是匹配键;`evidence.locator` 必须是可机器验证的命令或错误定位;`status` 取 `active` / `expired` / `revived`;`expires_at` 过期即停止注入(墓碑腐烂);`revive_when` 说明什么条件下这条路值得重试。
+字段语义:`id` 由 approach + locator 哈希得出,同一失败重复记录会被拒绝(已复活的那一枚除外,再次失败会重新激活);`scope` 是匹配键;`evidence.locator` 必须是可机器验证的命令或错误定位;`status` 取 `active` / `expired` / `revived`;`expires_at` 取今天或更晚的日期,过期即停止注入(墓碑腐烂),记录时会拒绝已经过去的日期;`revive_when` 说明什么条件下这条路值得重试。
+
+单条记录有硬上限:`evidence.locator` 1024 字节、`scope` 至多 64 项且每项 512 字节、`revive_when` 512 字节,整行 JSON 不超过 65536 字节。超限输入在写入前就被拒绝,避免一条超大记录让后续读取失败、拖垮整个台账。
 
 状态变更也是追加:一行 `status: revived` 的完整记录跟在原记录后面,读取时同一 `id` 以最后一条为准,ordinal 保持在首次出现的位置。因此台账始终是 append-only、可直接提交、可按文本合并;`review` / `inject` 看的是解析后的状态,`show` 仍按 ordinal 渲染。JSONL 格式与具体 agent 无关 —— Claude Code 只是最先接入的会话环境。
 
@@ -213,7 +215,7 @@ $ deadend inject --context "fix the flaky retry in the download queue" | wc -c
 
 因此商业方向是**托管团队层**(在开源 CLI 验证之后上线,本仓库不含任何服务端):
 
-| | 开源 CLI(v0.2) | 托管团队层(规划) |
+| | 开源 CLI(v0.3) | 托管团队层(规划) |
 | --- | --- | --- |
 | 形态 | 本地二进制 + 仓库内 JSONL | 托管服务 |
 | 范围 | 单仓库、单人 | 跨仓库墓碑同步 |
@@ -227,7 +229,8 @@ $ deadend inject --context "fix the flaky retry in the download queue" | wc -c
 ## 路线图
 
 - **v0.1(已实现)**:墓碑记录、schema 校验、append-only 台账、确定性匹配、注入渲染、Claude Code hook 安装器。
-- **v0.2(当前)**:`review` / `revive` 生命周期(状态、年龄、复活条件)、追加式状态变更、复活后再次失败的重激活;并修复三处台账安全问题(末行无换行时的追加、scope 默认值的引号/状态目录、损坏行导致的注入失败)。
+- **v0.2(已实现)**:`review` / `revive` 生命周期(状态、年龄、复活条件)、追加式状态变更、复活后再次失败的重激活;并修复三处台账安全问题(末行无换行时的追加、scope 默认值的引号/状态目录、损坏行导致的注入失败)。
+- **v0.3(当前)**:加固记录与注入路径 —— 夹具证据由真实失败的 `go test` 生成并重新录制演示;拒绝已过期的 `expires_at` 且不再承诺注入;所有命令与 hook 解析仓库根目录;墓碑字段与整行长度上限;Unicode scope 分词;注入对不可读台账与超长 transcript 行降级并告警;真实 TTY 检测与 EOF 安全的交互提示;`init` 先展示 diff 再写入并精确保留大整数。
 - **之后**:更多 agent 集成(台账格式与 agent 无关,期待 Cursor、Codex 等会话环境接入)、托管团队层(见[付费](#付费))。
 
 ## 局限

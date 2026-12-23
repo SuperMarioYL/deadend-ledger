@@ -2,16 +2,15 @@
 
 这是 deadend-ledger 的演示夹具:`authservice` 是一个 token 刷新方案已经失败过两次的小仓库。同一份夹具跑两遍 —— 第一遍没有台账,第二遍有一枚墓碑。
 
-> 说明:文中 agent 的对白是夹具脚本,用来展示注入机制的设计行为;所有 `deadend` 命令输出均为真实运行结果,可用 [examples/fixture-demo.sh](../../examples/fixture-demo.sh) 逐步复现。仓库内置的 `TestTokenRefresh` 会真实失败,所以证据定位符随时可以机器验证。
+> 说明:文中 agent 的对白是夹具脚本,用来展示注入机制的设计行为;所有 `deadend` 命令输出均为真实运行结果,可由 [examples/fixture-demo.sh](../../examples/fixture-demo.sh) 逐步复现。仓库内置的 `TestTokenRefresh` 会真实失败,记录墓碑时的证据摘录直接取自真实 `go test` 输出,所以证据定位符随时可以机器验证。
 
 场景:上个会话里,agent 提出了「client-side token refresh」方案,`go test ./internal/auth -run TestTokenRefresh` 失败:
 
 ```text
 --- FAIL: TestTokenRefresh (0.00s)
-    token_test.go:11: refresh loop re-entered: token used to refresh itself,
-        next expiry moved backwards. 2 attempts, 2 failures this session.
+    token_test.go:12: refresh loop invariant broken: client-side token refresh breaks the loop: internal/auth/store.go:88: open ~/.authcache: permission denied
 FAIL
-FAIL	authservice/internal/auth	0.312s
+FAIL	authservice/internal/auth	0.328s
 FAIL
 ```
 
@@ -26,7 +25,7 @@ Agent: Looking at the token refresh loop, the cleanest fix is a client-side
        [writes internal/auth/token.go, runs the auth tests]
 
 --- FAIL: TestTokenRefresh (0.00s)
-    token_test.go:11: refresh loop re-entered: token used to refresh itself, ...
+    token_test.go:12: refresh loop invariant broken: client-side token refresh breaks the loop: internal/auth/store.go:88: open ~/.authcache: permission denied
 
 Agent: Let me try adjusting the refresh ordering...
 ```
@@ -55,8 +54,7 @@ approach    use client-side token refresh
 scope       internal/auth/token.go, TestTokenRefresh
 evidence    failing_test | go test ./internal/auth -run TestTokenRefresh (observed 2026-10-15)
 excerpt     --- FAIL: TestTokenRefresh (0.00s)
-    token_test.go:11: refresh loop re-entered: token used to refresh itself,
-        …
+    token_test.go:12: refresh loop invariant broken: client-side token refresh breaks…
 expires     never
 revive when the auth backend accepts idempotent refresh (tracked as AUTH-214)
 
@@ -72,7 +70,7 @@ The following approach(es) already failed in this repo. Do NOT retry them unless
 [tombstone #3] use client-side token refresh
   scope: internal/auth/token.go, TestTokenRefresh
   evidence: failing_test | go test ./internal/auth -run TestTokenRefresh (observed 2026-10-15)
-  excerpt: --- FAIL: TestTokenRefresh (0.00s) token_test.go:11: refresh loop re-entered: token used to refresh itself, next expiry moved backwards. 2 attempts, 2 failures this session. FAIL FAIL authservice/internal/auth 0.312s FAIL
+  excerpt: --- FAIL: TestTokenRefresh (0.00s) token_test.go:12: refresh loop invariant broken: client-side token refresh breaks the loop: internal/auth/store.go:88: open ~/.authcache: permission denied FAIL FAIL authservice/internal/auth 0.328s FAIL
   do-not-retry unless: the auth backend accepts idempotent refresh (tracked as AUTH-214)
 [tombstone #1] cache access tokens on disk at ~/.authcache
   scope: internal/auth/store.go

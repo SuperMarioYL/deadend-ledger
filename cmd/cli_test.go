@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -197,6 +199,65 @@ func TestCLILifecycle(t *testing.T) {
 	}
 	if !strings.Contains(out, "[tombstone #1]") {
 		t.Fatalf("re-armed tombstone must inject again, got %q", out)
+	}
+}
+
+func TestFixtureDemoEvidenceLocatorFails(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not available")
+	}
+	script, err := filepath.Abs(filepath.Join("..", "examples", "fixture-demo.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scriptText, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(scriptText), "--- FAIL") {
+		t.Fatal("examples/fixture-demo.sh must not hard-code FAIL output; it must capture a real go test run")
+	}
+
+	work := t.TempDir()
+	cmd := exec.Command("bash", script)
+	cmd.Env = append(os.Environ(), "DEADEND_DEMO_WORK="+work)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("examples/fixture-demo.sh failed: %v\n%s", err, out)
+	}
+
+	fixture := filepath.Join(work, "authservice")
+	locator := exec.Command("go", "test", "./internal/auth", "-run", "TestTokenRefresh", "-count=1")
+	locator.Dir = fixture
+	out, err := locator.CombinedOutput()
+	if err == nil {
+		t.Fatalf("the recorded evidence locator must fail on the materialized fixture:\n%s", out)
+	}
+	if !strings.Contains(string(out), "--- FAIL: TestTokenRefresh") {
+		t.Fatalf("locator output missing the failing test line:\n%s", out)
+	}
+	location := regexp.MustCompile(`token_test\.go:\d+: [^\n]*`).FindString(string(out))
+	if location == "" {
+		t.Fatalf("locator output missing the failing location:\n%s", out)
+	}
+
+	results, err := os.ReadFile(filepath.Join("..", "docs", "demo-results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	transcript, err := os.ReadFile(filepath.Join("..", "demo", "fixture", "before_after.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range map[string]string{
+		"docs/demo-results.json":       string(results),
+		"demo/fixture/before_after.md": string(transcript),
+	} {
+		if !strings.Contains(doc, "--- FAIL: TestTokenRefresh") {
+			t.Fatalf("%s must record the real FAIL output", name)
+		}
+		if !strings.Contains(doc, location) {
+			t.Fatalf("%s must record the real failing location %q", name, location)
+		}
 	}
 }
 

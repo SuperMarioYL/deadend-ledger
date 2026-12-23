@@ -3,6 +3,56 @@
 All notable changes to deadend-ledger are recorded here. Versions follow
 semantic versioning.
 
+## v0.3.0 — 2026-12-24
+
+Hardening release for the record and inject paths, plus the fixture evidence and
+demo record that prove the core promise.
+
+### Fixes
+
+- **The fixture test really fails and the demo excerpt is real output.**
+  `TestTokenRefresh` now asserts the refresh loop invariant and fails on the
+  broken client-side path; `examples/fixture-demo.sh` runs the recorded evidence
+  locator and captures its actual output instead of a hand-written excerpt.
+  `docs/demo-results.json` and `demo/fixture/before_after.md` were re-recorded
+  from that run with the accurate failing location.
+- **Past-due expiries are rejected before writing.** `deadend record` refuses an
+  `expires_at` earlier than today or earlier than `observed_at` in both flag and
+  prompt paths, writes nothing, and only promises injection when the tombstone
+  is live. Existing ledgers with past-due records still load, show and review.
+- **Commands and hooks resolve the repository root.** `init`, `record`, `show`,
+  `inject`, `review` and `revive` (plus the scope suggestion) walk up to the
+  nearest `.git` or `.deadend/ledger.jsonl`, so recording from a subdirectory
+  appends to the one repo ledger instead of creating a detached one. Directories
+  with neither marker keep using the current directory.
+- **Oversized records are rejected before append.** `Tombstone.Validate` bounds
+  `evidence.locator` to 1024 bytes, `scope` to 64 entries of 512 bytes each,
+  `revive_when` to 512 bytes, and the marshaled record line to 65536 bytes, so an
+  accepted record can never break later ledger loads.
+- **Unicode scope keys tokenize and match.** The matcher keeps Unicode letters
+  and digits, so scopes such as `刷新逻辑.go` match prompts quoting the path.
+- **Inject reports an unreadable ledger without failing the hook.** A permission
+  error or `ENOTDIR` ledger now produces a stderr warning naming the ledger path
+  and still exits 0; a missing ledger stays silent and strict `show`/`record`
+  still fail.
+- **Transcript reading survives oversized lines.** A line over the 4 MiB budget
+  is skipped with a stderr warning and later user messages still inject; missing
+  or unreadable transcript paths are reported while the hook exits 0.
+- **Real TTY detection and EOF-safe prompts.** `/dev/null` is no longer treated
+  as an interactive terminal, and prompt reads that hit EOF return an error
+  instead of looping, so `deadend record < /dev/null` fails fast.
+- **`deadend init` previews before writing and preserves settings.** The hook
+  diff is printed before `.claude/settings.json` is touched, writes happen after
+  explicit confirmation on a TTY (or `--yes`/non-TTY scripted input), and
+  existing settings round-trip through `json.Decoder.UseNumber` so large
+  integers and unknown fields are preserved exactly. A literal `null` settings
+  file is refused instead of panicking.
+
+### Docs and site
+
+- README pair, `docs/demo-results.json`, live demo transcript and site content
+  refreshed to 0.3.0, including the record size limits and past-due expiry rule.
+
 ## v0.2.0 — 2026-11-20
 
 The review/revive lifecycle announced for v0.1 is implemented, and three

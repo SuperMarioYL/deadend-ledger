@@ -110,6 +110,20 @@ func TestInstallRefusesCorruptSettings(t *testing.T) {
 	}
 }
 
+func TestInstallRefusesNullSettings(t *testing.T) {
+	root := t.TempDir()
+	path := SettingsPath(root)
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	_ = os.WriteFile(path, []byte("null"), 0o644)
+	if _, _, _, err := Install(root); err == nil || !strings.Contains(err.Error(), "JSON object") {
+		t.Fatalf("null settings must be refused, got: %v", err)
+	}
+	raw, _ := os.ReadFile(path)
+	if string(raw) != "null" {
+		t.Fatal("null settings file must be left untouched")
+	}
+}
+
 func TestLineDiffShowsOnlyAdditions(t *testing.T) {
 	// Merge into an existing settings file: every original line survives, so
 	// the canonical diff must contain additions only.

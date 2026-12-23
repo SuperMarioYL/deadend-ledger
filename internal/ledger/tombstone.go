@@ -5,6 +5,7 @@ package ledger
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -35,6 +36,17 @@ const MaxExcerptRunes = 400
 
 // MaxApproachRunes caps the approach wording; a tombstone is a verdict, not a report.
 const MaxApproachRunes = 200
+
+// Field size caps keep every accepted tombstone readable by the ledger loader.
+// Without them an oversized record would be appended successfully and then make
+// every later strict load fail with "token too long", hiding the whole ledger.
+const (
+	MaxLocatorBytes    = 1024
+	MaxScopeEntries    = 64
+	MaxScopeEntryBytes = 512
+	MaxReviveBytes     = 512
+	MaxRecordBytes     = 65536
+)
 
 // Evidence is the machine-checkable proof that an approach is dead.
 type Evidence struct {
@@ -94,13 +106,22 @@ func (t *Tombstone) Validate() error {
 	if len(t.Scope) == 0 {
 		return fmt.Errorf("scope needs at least one entry (files, symbols or packages)")
 	}
+	if len(t.Scope) > MaxScopeEntries {
+		return fmt.Errorf("scope has %d entries, cap is %d", len(t.Scope), MaxScopeEntries)
+	}
 	for i, s := range t.Scope {
 		if strings.TrimSpace(s) == "" {
 			return fmt.Errorf("scope[%d] is empty", i)
 		}
+		if len(s) > MaxScopeEntryBytes {
+			return fmt.Errorf("scope[%d] is %d bytes, cap is %d", i, len(s), MaxScopeEntryBytes)
+		}
 	}
 	if err := validateEvidence(t.Evidence); err != nil {
 		return err
+	}
+	if len(t.ReviveWhen) > MaxReviveBytes {
+		return fmt.Errorf("revive_when is %d bytes, cap is %d", len(t.ReviveWhen), MaxReviveBytes)
 	}
 	switch t.Status {
 	case StatusActive, StatusExpired, StatusRevived:
@@ -117,6 +138,13 @@ func (t *Tombstone) Validate() error {
 		// A revived tombstone must name what changed; otherwise revive is noise.
 		return fmt.Errorf("status revived requires revive_when")
 	}
+	line, err := json.Marshal(t)
+	if err != nil {
+		return fmt.Errorf("record cannot be marshaled: %v", err)
+	}
+	if len(line) > MaxRecordBytes {
+		return fmt.Errorf("record line is %d bytes, exceeds cap %d", len(line), MaxRecordBytes)
+	}
 	return nil
 }
 
@@ -128,6 +156,9 @@ func validateEvidence(e Evidence) error {
 	}
 	if strings.TrimSpace(e.Locator) == "" {
 		return fmt.Errorf("evidence.locator is required (the machine-checkable command or span)")
+	}
+	if len(e.Locator) > MaxLocatorBytes {
+		return fmt.Errorf("evidence.locator is %d bytes, cap is %d", len(e.Locator), MaxLocatorBytes)
 	}
 	if n := utf8.RuneCountInString(e.Excerpt); n > MaxExcerptRunes {
 		return fmt.Errorf("evidence.excerpt is %d chars, cap is %d", n, MaxExcerptRunes)

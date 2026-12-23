@@ -41,7 +41,7 @@ Sleep 1s
 Type "go test ./internal/auth -run TestTokenRefresh"
 Enter
 Sleep 1s
-Type "--- FAIL: TestTokenRefresh (0.00s) refresh loop re-entered"
+Type "--- FAIL: TestTokenRefresh (0.00s) refresh loop invariant broken"
 Enter
 Type "END"
 Enter

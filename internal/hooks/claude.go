@@ -130,6 +130,11 @@ func decodeSettings(raw []byte, out *map[string]any) error {
 	if err := dec.Decode(out); err != nil {
 		return err
 	}
+	if *out == nil {
+		// A literal null decodes into a nil map without an error, which would
+		// make the hook merge write into a nil map.
+		return fmt.Errorf("settings must be a JSON object")
+	}
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
 		if err == nil {

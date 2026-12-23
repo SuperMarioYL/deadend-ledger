@@ -138,6 +138,9 @@ func runRecord(cmd *cobra.Command, args []string) error {
 	if err := ts.Validate(); err != nil {
 		return fmt.Errorf("refusing to record: %v", err)
 	}
+	if err := validateExpiry(ts.ExpiresAt, ts.CreatedAt, time.Now()); err != nil {
+		return err
+	}
 
 	printSummary(cmd.OutOrStdout(), ts)
 	if interactive {
@@ -179,7 +182,36 @@ func runRecord(cmd *cobra.Command, args []string) error {
 	if rearmed {
 		verb = "re-armed"
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "tombstone #%d %s (%s) — the next matching session starts with it\n", ordinal, verb, ts.ID)
+	if ts.LiveOn(time.Now()) {
+		fmt.Fprintf(cmd.OutOrStdout(), "tombstone #%d %s (%s) — the next matching session starts with it\n", ordinal, verb, ts.ID)
+	} else {
+		fmt.Fprintf(cmd.OutOrStdout(), "tombstone #%d %s (%s) — it will not inject\n", ordinal, verb, ts.ID)
+	}
+	return nil
+}
+
+// validateExpiry refuses an already-past expires_at before Append: a tombstone
+// that never injects must not be written, and the success line must never
+// promise injection for a dead tombstone. A date equal to today is allowed
+// because the expiry date itself is the last live day.
+func validateExpiry(expires, observed string, today time.Time) error {
+	if expires == "" {
+		return nil
+	}
+	exp, err := time.Parse(ledger.DateFormat, expires)
+	if err != nil {
+		return nil // schema validation reports a malformed date
+	}
+	todayDate, err := time.Parse(ledger.DateFormat, today.Format(ledger.DateFormat))
+	if err != nil {
+		return err
+	}
+	if exp.Before(todayDate) {
+		return fmt.Errorf("expires_at %s is before today (%s); a past-due tombstone never injects", expires, todayDate.Format(ledger.DateFormat))
+	}
+	if obs, err := time.Parse(ledger.DateFormat, observed); err == nil && exp.Before(obs) {
+		return fmt.Errorf("expires_at %s is before observed_at %s", expires, observed)
+	}
 	return nil
 }
 

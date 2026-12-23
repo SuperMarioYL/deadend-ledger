@@ -186,6 +186,150 @@ func TestValidateRevivedRequiresCondition(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsOversizedFields(t *testing.T) {
+	valid := validTombstone("use client auth", "go test ./internal/auth")
+	valid.ID = NewID(valid.Approach, valid.Evidence.Locator)
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("control: valid tombstone must pass: %v", err)
+	}
+
+	manyEntries := make([]string, MaxScopeEntries+1)
+	for i := range manyEntries {
+		manyEntries[i] = "scope-" + strings.Repeat("x", i%4)
+	}
+	quotedEntries := make([]string, MaxScopeEntries)
+	for i := range quotedEntries {
+		quotedEntries[i] = strings.Repeat(`"`, MaxScopeEntryBytes)
+	}
+	cases := []struct {
+		name   string
+		want   string
+		mutate func(*Tombstone)
+	}{
+		{
+			name: "locator over cap",
+			want: "evidence.locator",
+			mutate: func(t *Tombstone) {
+				t.Evidence.Locator = strings.Repeat("x", MaxLocatorBytes+1)
+			},
+		},
+		{
+			name: "too many scope entries",
+			want: "scope",
+			mutate: func(t *Tombstone) {
+				t.Scope = manyEntries
+			},
+		},
+		{
+			name: "scope entry over cap",
+			want: "scope",
+			mutate: func(t *Tombstone) {
+				t.Scope = []string{strings.Repeat("y", MaxScopeEntryBytes+1)}
+			},
+		},
+		{
+			name: "revive_when over cap",
+			want: "revive_when",
+			mutate: func(t *Tombstone) {
+				t.ReviveWhen = strings.Repeat("z", MaxReviveBytes+1)
+			},
+		},
+		{
+			name: "marshaled line over cap",
+			want: "record",
+			mutate: func(t *Tombstone) {
+				// JSON escaping doubles each quote, so 64 entries of 512 quotes
+				// pass the per-field caps but exceed MaxRecordBytes.
+				t.Scope = quotedEntries
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			s := Open(dir)
+			if _, err := s.Init(); err != nil {
+				t.Fatal(err)
+			}
+			ts := valid
+			tc.mutate(&ts)
+			ts.ID = NewID(ts.Approach, ts.Evidence.Locator)
+			if err := ts.Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Validate error = %v, want error naming %q", err, tc.want)
+			}
+			if err := s.Append(&ts); err == nil {
+				t.Fatal("Append must reject the oversized tombstone")
+			}
+			info, err := os.Stat(s.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Size() != 0 {
+				t.Fatalf("oversized tombstone wrote %d bytes to the ledger", info.Size())
+			}
+		})
+	}
+}
+
+func TestLoadBestEffortReportsOpenError(t *testing.T) {
+	t.Run("chmod 000 ledger is reported", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root can read a chmod 000 file")
+		}
+		dir := t.TempDir()
+		s := Open(dir)
+		if _, err := s.Init(); err != nil {
+			t.Fatal(err)
+		}
+		good := validTombstone("a good record", "go test ./...")
+		if err := s.Append(&good); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(s.Path(), 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(s.Path(), 0o644) })
+
+		entries, skipped := s.LoadBestEffort()
+		if len(entries) != 0 {
+			t.Fatalf("unreadable ledger returned %d entries, want 0", len(entries))
+		}
+		if len(skipped) != 1 || !strings.Contains(skipped[0].Error(), s.Path()) {
+			t.Fatalf("skipped = %v, want one error naming %s", skipped, s.Path())
+		}
+		if _, err := s.Load(); err == nil {
+			t.Fatal("strict Load must still fail on an unreadable ledger")
+		}
+	})
+
+	t.Run(".deadend as a regular file is reported", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, DirName), []byte("not a directory"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := Open(dir)
+		entries, skipped := s.LoadBestEffort()
+		if len(entries) != 0 {
+			t.Fatalf("ENOTDIR ledger returned %d entries, want 0", len(entries))
+		}
+		if len(skipped) != 1 || !strings.Contains(skipped[0].Error(), s.Path()) {
+			t.Fatalf("skipped = %v, want one error naming %s", skipped, s.Path())
+		}
+		if _, err := s.Load(); err == nil {
+			t.Fatal("strict Load must still fail on an ENOTDIR ledger")
+		}
+	})
+
+	t.Run("missing ledger stays silent", func(t *testing.T) {
+		s := Open(filepath.Join(t.TempDir(), "nowhere"))
+		entries, skipped := s.LoadBestEffort()
+		if len(entries) != 0 || len(skipped) != 0 {
+			t.Fatalf("missing ledger: entries=%v skipped=%v, want both empty", entries, skipped)
+		}
+	})
+}
+
 func TestAppendAfterUnterminatedLastLine(t *testing.T) {
 	dir := t.TempDir()
 	s := Open(dir)

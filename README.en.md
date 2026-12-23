@@ -19,7 +19,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/SuperMarioYL/deadend-ledger.svg)](https://pkg.go.dev/github.com/SuperMarioYL/deadend-ledger)
 [![license](https://img.shields.io/badge/license-MIT-e656af?style=flat-square)](LICENSE)
 
-`v0.2.0` · [Demo record](docs/demo-results.json) · [Ten-minute quickstart](#quickstart)
+`v0.3.0` · [Demo record](docs/demo-results.json) · [Ten-minute quickstart](#quickstart)
 
 ## <img src="https://cdn.jsdelivr.net/npm/@tabler/icons@3.34.1/icons/outline/flag-x.svg" height="18" alt=""> Why
 
@@ -62,7 +62,7 @@ cd deadend-ledger && go build .
 
 ## Quickstart
 
-Every step below is reproducible on the bundled fixture: `examples/fixture-demo.sh` builds the CLI, creates an `authservice` fixture repo where the client-side token-refresh approach already failed, and replays the full record / show / inject path.
+Every step below is reproducible on the bundled fixture: `examples/fixture-demo.sh` builds the CLI, creates an `authservice` fixture repo where the client-side token-refresh approach already failed, and replays the full record / show / inject path. The fixture's `TestTokenRefresh` really fails; recording the tombstone runs `go test` and uses its failing output as the evidence excerpt.
 
 **1. Init the repo** — creates `.deadend/ledger.jsonl` and merges the SessionStart and UserPromptSubmit hook lines into `.claude/settings.json` (showing the diff first; existing settings are preserved):
 
@@ -135,7 +135,7 @@ The following approach(es) already failed in this repo. Do NOT retry them unless
 [tombstone #3] use client-side token refresh
   scope: internal/auth/token.go, TestTokenRefresh
   evidence: failing_test | go test ./internal/auth -run TestTokenRefresh (observed 2026-10-15)
-  excerpt: --- FAIL: TestTokenRefresh (0.00s) token_test.go:11: refresh loop re-entered: token used to refresh itself, next expiry moved backwards. 2 attempts, 2 failures this session. FAIL FAIL authservice/internal/auth 0.312s FAIL
+  excerpt: --- FAIL: TestTokenRefresh (0.00s) token_test.go:12: refresh loop invariant broken: client-side token refresh breaks the loop: internal/auth/store.go:88: open ~/.authcache: permission denied FAIL FAIL authservice/internal/auth 0.328s FAIL
   do-not-retry unless: the auth backend accepts idempotent refresh (tracked as AUTH-214)
 [tombstone #1] cache access tokens on disk at ~/.authcache
   scope: internal/auth/store.go
@@ -189,7 +189,9 @@ The injected block has a hard cap of 2400 characters: no matter how many tombsto
 }
 ```
 
-Field semantics: `id` is derived from approach + locator, so recording the same failure twice is refused (except for a revived tombstone, where a recurrence re-arms it); `scope` is the matching key; `evidence.locator` must be a machine-checkable command or error span; `status` is `active` / `expired` / `revived`; a past-due `expires_at` stops injection (tombstone rot); `revive_when` names the condition under which the path is worth retrying.
+Field semantics: `id` is derived from approach + locator, so recording the same failure twice is refused (except for a revived tombstone, where a recurrence re-arms it); `scope` is the matching key; `evidence.locator` must be a machine-checkable command or error span; `status` is `active` / `expired` / `revived`; `expires_at` must be today or later, and a past-due date stops injection (tombstone rot) — recording rejects an already-past date; `revive_when` names the condition under which the path is worth retrying.
+
+Each record also has hard size limits: `evidence.locator` 1024 bytes, `scope` at most 64 entries of 512 bytes each, `revive_when` 512 bytes, and the whole JSON line at most 65536 bytes. Oversized input is rejected before writing, so one huge record cannot make later reads fail and take the whole ledger down with it.
 
 Status changes are appends too: a complete record carrying `status: revived` follows the original, reads resolve the last record per `id`, and the ordinal stays at that id's first appearance. The ledger therefore remains append-only, committable and text-mergeable; `review` and `inject` use the resolved state, `show` still renders by ordinal. The JSONL format is agent-agnostic — Claude Code is simply the first session environment wired up.
 
@@ -213,7 +215,7 @@ The open-source CLI runs locally; a single-player failure ledger costs nothing t
 
 The commercial direction is therefore a **hosted team tier** (to launch after the open-source CLI is validated; nothing server-side ships in this repository):
 
-| | Open-source CLI (v0.2) | Hosted team tier (planned) |
+| | Open-source CLI (v0.3) | Hosted team tier (planned) |
 | --- | --- | --- |
 | Shape | Local binary + in-repo JSONL | Hosted service |
 | Scope | One repo, one developer | Cross-repo tombstone sync |
@@ -227,7 +229,8 @@ If your team (3–10 people, several shared repos, daily Claude Code) wants the 
 ## Roadmap
 
 - **v0.1 (shipped)**: tombstone recording, schema validation, append-only ledger, deterministic matching, injection rendering, the Claude Code hook installer.
-- **v0.2 (current)**: the `review` / `revive` lifecycle (status, age, revive conditions), appended status transitions, and re-arming after a revive; plus three ledger-safety fixes (append onto a file without a trailing newline, quoted/state-dir defaults in the scope suggestion, and injection failing on one corrupt line).
+- **v0.2 (shipped)**: the `review` / `revive` lifecycle (status, age, revive conditions), appended status transitions, and re-arming after a revive; plus three ledger-safety fixes (append onto a file without a trailing newline, quoted/state-dir defaults in the scope suggestion, and injection failing on one corrupt line).
+- **v0.3 (current)**: hardened the record and inject paths — fixture evidence now comes from a real failing `go test` and the recorded demo was regenerated; past-due `expires_at` values are rejected and never promise injection; every command and hook resolves the repository root; tombstone field and record-line size caps; Unicode scope tokenization; inject degrades on unreadable ledgers and oversized transcript lines with a warning; real TTY detection and EOF-safe prompts; `init` shows its diff before writing and preserves large integers exactly.
 - **Later**: more agent integrations (the ledger format is agent-agnostic — Cursor, Codex and other session environments are welcome), and the hosted team tier (see [Pricing](#pricing)).
 
 ## Limitations

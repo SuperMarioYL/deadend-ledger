@@ -3,12 +3,19 @@
 # builds the CLI, creates the authservice fixture (the repo where a
 # client-side token-refresh refactor already failed), records three
 # tombstones, lists them, and injects for a matching and an unrelated task.
-# Dates are pinned so the output is byte-stable across runs.
+# Dates are pinned; the failing test output is captured from a real
+# `go test` run, so its timing line can vary between runs.
+# Set DEADEND_DEMO_WORK to keep the work directory (used by tests).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+if [ -n "${DEADEND_DEMO_WORK:-}" ]; then
+  WORK="$DEADEND_DEMO_WORK"
+  mkdir -p "$WORK"
+else
+  WORK="$(mktemp -d)"
+  trap 'rm -rf "$WORK"' EXIT
+fi
 BIN="$WORK/deadend"
 go build -o "$BIN" .
 
@@ -26,10 +33,19 @@ EOF
 cat > internal/auth/token.go <<'EOF'
 package auth
 
+import "time"
+
 // TokenRefresher tried to refresh access tokens client-side. It broke the
 // refresh loop twice across two sessions; the approach is tombstoned.
-type TokenRefresher struct{}
+type TokenRefresher struct {
+	expiry time.Time
+}
 
+// Expiry reports the current access-token expiry.
+func (r TokenRefresher) Expiry() time.Time { return r.expiry }
+
+// Refresh is the broken client-side path: it fails before it can advance the
+// token expiry.
 func (TokenRefresher) Refresh() error {
 	return errRefreshBroken
 }
@@ -40,12 +56,17 @@ package auth
 
 import "testing"
 
-// TestTokenRefresh is the evidence locator recorded in the ledger: the
-// client-side refresh approach fails this test by construction.
+// TestTokenRefresh asserts the client-side refresh loop invariant: a refresh
+// must succeed and move the token expiry forward. TokenRefresher returns
+// errRefreshBroken, so this test fails until the approach is replaced.
 func TestTokenRefresh(t *testing.T) {
 	r := TokenRefresher{}
-	if err := r.Refresh(); err == nil {
-		t.Fatal("expected the client-side refresh to fail here")
+	before := r.Expiry()
+	if err := r.Refresh(); err != nil {
+		t.Fatalf("refresh loop invariant broken: %v", err)
+	}
+	if !r.Expiry().After(before) {
+		t.Fatal("refresh loop invariant broken: expiry moved backwards")
 	}
 }
 EOF
@@ -58,14 +79,12 @@ import "errors"
 var errRefreshBroken = errors.New("client-side token refresh breaks the loop: internal/auth/store.go:88: open ~/.authcache: permission denied")
 EOF
 
-cat > "$WORK/token-fail.txt" <<'EOF'
---- FAIL: TestTokenRefresh (0.00s)
-    token_test.go:11: refresh loop re-entered: token used to refresh itself,
-        next expiry moved backwards. 2 attempts, 2 failures this session.
-FAIL
-FAIL	authservice/internal/auth	0.312s
-FAIL
-EOF
+# The recorded evidence locator must fail on the broken client-side path: run
+# it for real and keep its output as the tombstone excerpt.
+if (cd "$FIXTURE" && go test ./internal/auth -run TestTokenRefresh -count=1) > "$WORK/token-fail.txt" 2>&1; then
+  echo "fixture self-check failed: TestTokenRefresh passed; the recorded evidence locator must fail" >&2
+  exit 1
+fi
 
 echo '$ deadend init'
 "$BIN" init
