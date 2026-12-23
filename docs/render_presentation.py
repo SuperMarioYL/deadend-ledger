@@ -58,8 +58,11 @@ def render(repo: Path):
                 f'text-anchor="{anchor}" font-weight="{weight}"{o}>{escape(s)}</text>'
             )
 
+        def wrap_lines(s, width, size):
+            return textwrap.wrap(s, max(8, int(width / (size * 0.55)))) or [""]
+
         def para(x, y, s, width, size=17, color="muted", lines=3, anchor="start", weight=400):
-            wrapped = textwrap.wrap(s, max(8, int(width / (size * 0.55)))) or [""]
+            wrapped = wrap_lines(s, width, size)
             if len(wrapped) > lines:
                 wrapped = wrapped[:lines]
                 wrapped[-1] = wrapped[-1].rstrip(".,") + "…"
@@ -211,14 +214,17 @@ def render(repo: Path):
             kicker = txt(44 if not mobile else 28, 44, "PROCESS / FROM FAILURE TO SKIP", 13, "muted")
             head = para(44 if not mobile else 28, 84, facts["process"]["title"], 900 if not mobile else 344, 26 if not mobile else 23, "ink", 2, weight=600)
             if mobile:
-                h = 130 + len(steps) * 152 + 74
+                result = facts["process"]["result"]
+                result_lines = wrap_lines(result, 344, 17)
+                h = 130 + len(steps) * 152 + 74 + math.ceil((len(result_lines) - 1) * 17 * 1.42)
                 b = kicker + head
                 for i, s in enumerate(steps):
                     y = 128 + i * 152
                     if i < len(steps) - 1:
                         b += wire(f"M200 {y + 100}V{y + 152}")
                     b += chip(28, y, 344, f"{i + 1:02}  {s['title']}", s["detail"], 100)
-                b += txt(28, h - 40, facts["process"]["result"], 17, "highlight", weight=600)
+                result_y = h - 40 - (len(result_lines) - 1) * 17 * 1.42
+                b += para(28, result_y, result, 344, 17, "highlight", len(result_lines), weight=600)
                 b += txt(28, h - 16, "unrelated task: zero bytes out", 13, "muted")
                 save("process", 400, h, name + " process", facts["process"]["result"], b, mobile=True)
             else:
