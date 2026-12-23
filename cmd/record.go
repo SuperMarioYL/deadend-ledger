@@ -55,7 +55,7 @@ func init() {
 }
 
 func runRecord(cmd *cobra.Command, args []string) error {
-	repo, err := os.Getwd()
+	repo, err := repoRoot()
 	if err != nil {
 		return err
 	}
@@ -69,12 +69,18 @@ func runRecord(cmd *cobra.Command, args []string) error {
 		if !interactive {
 			return errors.New("approach is required: pass --approach or run interactively in a terminal")
 		}
-		approach = prompt.required("approach (imperative, e.g. use client-side token refresh)")
+		approach, err = prompt.required("approach (imperative, e.g. use client-side token refresh)")
+		if err != nil {
+			return err
+		}
 	}
 
 	scope := cleanScope(recordFlags.scope)
 	if len(scope) == 0 && interactive {
-		scope = prompt.scope(suggestScope(repo))
+		scope, err = prompt.scope(suggestScope(repo))
+		if err != nil {
+			return err
+		}
 	}
 	if len(scope) == 0 {
 		return errors.New("scope needs at least one entry: pass --scope file,symbol,package")
@@ -90,7 +96,10 @@ func runRecord(cmd *cobra.Command, args []string) error {
 		if !interactive {
 			return errors.New("locator is required: pass --locator (the machine-checkable command or span)")
 		}
-		locator = prompt.required("evidence locator (e.g. go test ./internal/auth -run TestTokenRefresh)")
+		locator, err = prompt.required("evidence locator (e.g. go test ./internal/auth -run TestTokenRefresh)")
+		if err != nil {
+			return err
+		}
 	}
 
 	excerpt, err := resolveExcerpt(cmd, prompt, interactive)
@@ -235,13 +244,19 @@ func newPrompter(in io.Reader, out io.Writer) *prompter {
 	return &prompter{reader: bufio.NewReader(in), out: out}
 }
 
-func (p *prompter) required(label string) string {
+func (p *prompter) required(label string) (string, error) {
 	for {
 		fmt.Fprintf(p.out, "%s: ", label)
-		line, _ := p.reader.ReadString('\n')
+		line, err := p.reader.ReadString('\n')
 		line = strings.TrimSpace(line)
 		if line != "" {
-			return line
+			return line, nil
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return "", fmt.Errorf("%s: input ended before an answer", label)
+			}
+			return "", err
 		}
 		fmt.Fprintln(p.out, "  (required)")
 	}
@@ -269,19 +284,26 @@ func (p *prompter) date(label string) string {
 }
 
 // scope asks for the matching key, offering the suggested files as default.
-func (p *prompter) scope(suggestion []string) []string {
+// EOF without an answer returns an error instead of looping.
+func (p *prompter) scope(suggestion []string) ([]string, error) {
 	for {
 		if len(suggestion) > 0 {
 			fmt.Fprintf(p.out, "scope (comma-separated; Enter = %s): ", strings.Join(suggestion, ", "))
 		} else {
 			fmt.Fprint(p.out, "scope (comma-separated files, symbols or packages): ")
 		}
-		line, _ := p.reader.ReadString('\n')
+		line, err := p.reader.ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
 		if got := cleanScope(strings.Split(line, ",")); len(got) > 0 {
-			return got
+			return got, nil
+		}
+		if errors.Is(err, io.EOF) {
+			return nil, errors.New("scope: input ended before an answer")
 		}
 		if len(suggestion) > 0 {
-			return suggestion
+			return suggestion, nil
 		}
 		fmt.Fprintln(p.out, "  (at least one entry is required)")
 	}

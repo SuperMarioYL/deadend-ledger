@@ -19,15 +19,21 @@ diff before anything is written. Existing settings are preserved.`,
 	RunE: runInit,
 }
 
+var initFlags struct {
+	yes bool
+}
+
 func init() {
+	initCmd.Flags().BoolVarP(&initFlags.yes, "yes", "y", false, "scripted mode: print the diff and write without prompting")
 	rootCmd.AddCommand(initCmd)
 }
 
 func runInit(cmd *cobra.Command, args []string) error {
-	repo, err := os.Getwd()
+	repo, err := repoRoot()
 	if err != nil {
 		return err
 	}
+	out := cmd.OutOrStdout()
 
 	store := ledger.Open(repo)
 	created, err := store.Init()
@@ -35,23 +41,38 @@ func runInit(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if created {
-		fmt.Printf("created %s\n", ledger.RelativeLedgerPath())
+		fmt.Fprintf(out, "created %s\n", ledger.RelativeLedgerPath())
 	} else {
-		fmt.Printf("%s already exists — tombstones kept\n", ledger.RelativeLedgerPath())
+		fmt.Fprintf(out, "%s already exists — tombstones kept\n", ledger.RelativeLedgerPath())
 	}
 
-	modified, before, after, err := hooks.Install(repo)
+	plan, err := hooks.Prepare(repo)
 	if err != nil {
 		return err
 	}
-	if modified {
-		fmt.Println("merging hook lines into .claude/settings.json:")
-		fmt.Println(hooks.LineDiff(before, after))
+	if !plan.Modified {
+		fmt.Fprintln(out, "hook lines already present in .claude/settings.json")
 	} else {
-		fmt.Println("hook lines already present in .claude/settings.json")
+		fmt.Fprintln(out, "merging hook lines into .claude/settings.json:")
+		fmt.Fprintln(out, hooks.LineDiff(plan.Before, plan.After))
+
+		// The diff is printed before settings.json is touched. An interactive
+		// terminal confirms explicitly; --yes and non-TTY scripted input write
+		// after the diff.
+		write := true
+		if isTerminal(os.Stdin) && !initFlags.yes {
+			write = newPrompter(os.Stdin, out).confirm("Write these hook lines to .claude/settings.json?")
+		}
+		if write {
+			if err := plan.Write(); err != nil {
+				return fmt.Errorf("writing %s: %w", plan.Path, err)
+			}
+		} else {
+			fmt.Fprintln(out, "aborted — .claude/settings.json unchanged")
+		}
 	}
 
-	fmt.Println()
-	fmt.Println("next: when the agent hits a dead end, capture it with `deadend record`")
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, "next: when the agent hits a dead end, capture it with `deadend record`")
 	return nil
 }

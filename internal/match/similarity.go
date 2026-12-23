@@ -5,7 +5,10 @@
 // injection must be instant, offline and free.
 package match
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // Threshold is the constant minimum scope coverage for a tombstone to count
 // as a match. It is deliberately not configurable: the product's promise is
@@ -122,7 +125,8 @@ func splitCamel(w string) []string {
 }
 
 // alnum lowercases and splits a word on non-alphanumeric runes, dropping
-// empty pieces.
+// empty pieces. Letters and digits are Unicode-aware so a non-ASCII scope
+// key such as 刷新逻辑.go yields a matchable token instead of nothing.
 func alnum(w string) []string {
 	var out []string
 	var b strings.Builder
@@ -134,7 +138,7 @@ func alnum(w string) []string {
 	}
 	for _, r := range strings.ToLower(w) {
 		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		case unicode.IsLetter(r), unicode.IsDigit(r):
 			b.WriteRune(r)
 		default:
 			flush()

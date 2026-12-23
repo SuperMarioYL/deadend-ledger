@@ -3,8 +3,12 @@ package cmd
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
+
+	"github.com/SuperMarioYL/deadend-ledger/internal/ledger"
 )
 
 var rootCmd = &cobra.Command{
@@ -28,13 +32,35 @@ func Execute(version string) {
 	}
 }
 
-// isTerminal reports whether f is attached to an interactive terminal.
+// isTerminal reports whether f is attached to an interactive terminal. A
+// real isatty check (not just a character device) keeps /dev/null, which
+// stat reports as a char device, on the scripted non-interactive path.
 func isTerminal(f *os.File) bool {
-	info, err := f.Stat()
+	return term.IsTerminal(int(f.Fd()))
+}
+
+// repoRoot resolves the repository root for the current working directory:
+// the nearest directory, starting at cwd and walking up, that contains `.git`
+// or an existing `.deadend/ledger.jsonl`. Every command shares the one ledger
+// the hook reads instead of creating a detached ledger in a subdirectory.
+// Directories with neither marker keep the current directory.
+func repoRoot() (string, error) {
+	cwd, err := os.Getwd()
 	if err != nil {
-		return false
+		return "", err
 	}
-	return info.Mode()&os.ModeCharDevice != 0
+	for dir := cwd; ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return dir, nil
+		}
+		if _, err := os.Stat(ledger.LedgerPath(dir)); err == nil {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return cwd, nil
+		}
+	}
 }
 
 // silentExec runs a command in dir and returns its stdout; stderr is dropped

@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -43,7 +42,7 @@ func init() {
 }
 
 func runReview(cmd *cobra.Command, args []string) error {
-	repo, err := os.Getwd()
+	repo, err := repoRoot()
 	if err != nil {
 		return err
 	}
@@ -56,7 +55,7 @@ func runReview(cmd *cobra.Command, args []string) error {
 }
 
 func runRevive(cmd *cobra.Command, args []string) error {
-	repo, err := os.Getwd()
+	repo, err := repoRoot()
 	if err != nil {
 		return err
 	}

@@ -87,10 +87,15 @@ func (s *Store) Load() ([]Entry, error) {
 
 // LoadBestEffort reads the ledger for the injection hook: records that fail to
 // parse or validate are skipped and reported, so one corrupt line cannot stop
-// every readable tombstone from injecting. Hooks must never break a session;
-// show and record keep using the strict Load.
+// every readable tombstone from injecting. A ledger the process cannot open
+// (permissions, ENOTDIR) is reported too instead of silently reading as empty;
+// the missing-ledger case stays silent. Hooks must never break a session; show
+// and record keep using the strict Load.
 func (s *Store) LoadBestEffort() ([]Entry, []error) {
-	entries, skipped, _ := s.read(true)
+	entries, skipped, err := s.read(true)
+	if err != nil {
+		skipped = append(skipped, err)
+	}
 	return entries, skipped
 }
 

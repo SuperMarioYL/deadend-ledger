@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	maxTranscriptMessages = 3
-	maxTranscriptRunes    = 8000
+	maxTranscriptMessages  = 3
+	maxTranscriptRunes     = 8000
+	maxTranscriptLineBytes = 4 * 1024 * 1024
 )
 
 var injectFlags struct {
@@ -44,7 +45,7 @@ func init() {
 }
 
 func runInject(cmd *cobra.Command, args []string) error {
-	repo, err := os.Getwd()
+	repo, err := repoRoot()
 	if err != nil {
 		return err
 	}
@@ -58,7 +59,7 @@ func runInject(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		context = hookContext(data)
+		context = hookContext(data, cmd.ErrOrStderr())
 	}
 	if strings.TrimSpace(context) == "" {
 		return nil
@@ -77,8 +78,9 @@ func runInject(cmd *cobra.Command, args []string) error {
 // hookContext extracts the task context from a Claude Code hook payload:
 // the prompt for UserPromptSubmit, the recent user messages for SessionStart.
 // Anything unparseable degrades to raw text; anything that fails to yield
-// context yields none — a hook must never break a session.
-func hookContext(data []byte) string {
+// context yields none — a hook must never break a session. Transcript read
+// problems are reported to warn.
+func hookContext(data []byte, warn io.Writer) string {
 	text := strings.TrimSpace(string(data))
 	if text == "" {
 		return ""
@@ -94,42 +96,90 @@ func hookContext(data []byte) string {
 		return p
 	}
 	if payload.TranscriptPath != "" {
-		return transcriptContext(payload.TranscriptPath)
+		return transcriptContext(payload.TranscriptPath, warn)
 	}
 	return ""
 }
 
 // transcriptContext pulls the last few user messages out of a Claude Code
-// session transcript (JSONL). Best effort by design.
-func transcriptContext(path string) string {
+// session transcript (JSONL). Best effort by design: a line over
+// maxTranscriptLineBytes is skipped so it cannot hide later messages, and
+// read failures are reported to warn once without failing the hook.
+func transcriptContext(path string, warn io.Writer) string {
 	f, err := os.Open(path)
 	if err != nil {
+		fmt.Fprintf(warn, "deadend inject: reading transcript %s: %v\n", path, err)
 		return ""
 	}
 	defer f.Close()
 
+	reader := bufio.NewReaderSize(f, 64*1024)
 	ring := make([]string, 0, maxTranscriptMessages)
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for sc.Scan() {
-		var line struct {
-			Type    string `json:"type"`
-			Message struct {
-				Content json.RawMessage `json:"content"`
-			} `json:"message"`
-		}
-		if json.Unmarshal(sc.Bytes(), &line) != nil || line.Type != "user" {
-			continue
-		}
-		if text := userText(line.Message.Content); text != "" {
-			ring = append(ring, capRunes(text, 2000))
-			if len(ring) > maxTranscriptMessages {
-				ring = ring[1:]
+	lineNo := 0
+	for {
+		line, tooLong, err := readBoundedLine(reader, maxTranscriptLineBytes)
+		if err == nil || len(line) > 0 || tooLong {
+			lineNo++
+			switch {
+			case tooLong:
+				fmt.Fprintf(warn, "deadend inject: skipping transcript %s line %d: longer than %d bytes\n",
+					path, lineNo, maxTranscriptLineBytes)
+			case len(line) > 0:
+				if text := transcriptUserText(line); text != "" {
+					ring = append(ring, capRunes(text, 2000))
+					if len(ring) > maxTranscriptMessages {
+						ring = ring[1:]
+					}
+				}
 			}
 		}
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				fmt.Fprintf(warn, "deadend inject: reading transcript %s: %v\n", path, err)
+			}
+			break
+		}
 	}
-	context := strings.Join(ring, "\n")
-	return capRunes(context, maxTranscriptRunes)
+	return capRunes(strings.Join(ring, "\n"), maxTranscriptRunes)
+}
+
+// readBoundedLine reads one line from r up to limit bytes. A line that
+// exceeds limit is drained and reported as tooLong rather than stopping the
+// reader, so one oversized transcript entry cannot hide the messages after it.
+func readBoundedLine(r *bufio.Reader, limit int) (line []byte, tooLong bool, err error) {
+	var buf []byte
+	for {
+		chunk, isPrefix, readErr := r.ReadLine()
+		if !tooLong {
+			if len(buf)+len(chunk) > limit {
+				tooLong = true
+				buf = nil
+			} else {
+				buf = append(buf, chunk...)
+			}
+		}
+		if !isPrefix {
+			return buf, tooLong, readErr
+		}
+		if readErr != nil {
+			return buf, tooLong, readErr
+		}
+	}
+}
+
+// transcriptUserText extracts the text of one transcript line when it is a
+// user message.
+func transcriptUserText(raw []byte) string {
+	var line struct {
+		Type    string `json:"type"`
+		Message struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(raw, &line) != nil || line.Type != "user" {
+		return ""
+	}
+	return userText(line.Message.Content)
 }
 
 // userText extracts plain text from a message content field, which Claude

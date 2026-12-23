@@ -97,3 +97,43 @@ func TestThresholdBoundary(t *testing.T) {
 		t.Fatal("0.3125 should stay below the 0.35 threshold")
 	}
 }
+
+func TestTokenizeUnicodeScope(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"刷新逻辑.go", []string{"刷新逻辑"}},
+		{"fix 刷新逻辑.go", []string{"fix", "刷新逻辑"}},
+		{"refresh_logic.go", []string{"refresh", "logic"}},
+	}
+	for _, c := range cases {
+		got := Tokenize(c.in)
+		if len(got) != len(c.want) {
+			t.Fatalf("Tokenize(%q) = %v, want %v", c.in, got, c.want)
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Fatalf("Tokenize(%q) = %v, want %v", c.in, got, c.want)
+			}
+		}
+	}
+}
+
+func TestScoreUnicodeScopeMatches(t *testing.T) {
+	scope := []string{"刷新逻辑.go"}
+	score, ok := Matches(contextOf("fix 刷新逻辑.go"), scope)
+	if !ok || score < Threshold {
+		t.Fatalf("scope %q against its prompt: score = %.4f ok = %v, want >= %.2f", scope, score, ok, Threshold)
+	}
+	if score != 1.0 {
+		t.Fatalf("full Unicode coverage score = %.4f, want 1.0", score)
+	}
+	if _, ok := Matches(contextOf("bump the cli dependency version"), scope); ok {
+		t.Fatal("an unrelated prompt must not match a Unicode scope")
+	}
+	// ASCII tokenization and scoring are unchanged.
+	if got := Score(contextOf("fix refresh_logic.go"), []string{"refresh_logic.go"}); got != 1.0 {
+		t.Fatalf("ASCII scope score = %.4f, want 1.0", got)
+	}
+}

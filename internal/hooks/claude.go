@@ -5,8 +5,10 @@
 package hooks
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,29 +27,39 @@ func SettingsPath(repoRoot string) string {
 	return filepath.Join(repoRoot, ".claude", "settings.json")
 }
 
-// Install merges the two hook groups into settings.json and reports whether
-// the file changed. before/after are the canonical (re-marshaled) settings
-// texts, so a caller can show a diff that contains only the semantic change,
-// never key-ordering churn.
-func Install(repoRoot string) (modified bool, before, after string, err error) {
+// Plan is a settings merge computed without writing anything. Before and
+// After are the canonical (re-marshaled) settings texts, so a caller can show
+// a diff that contains only the semantic change, never key-ordering churn.
+type Plan struct {
+	Path     string
+	Before   string
+	After    string
+	Modified bool
+	content  []byte
+}
+
+// Prepare computes the additive hook merge for repoRoot without touching
+// .claude/settings.json. Existing settings values and unknown fields are
+// preserved; large integers round-trip exactly via json.Number.
+func Prepare(repoRoot string) (*Plan, error) {
 	path := SettingsPath(repoRoot)
 	existing := map[string]any{}
 
 	raw, err := os.ReadFile(path)
 	switch {
 	case err == nil:
-		if err := json.Unmarshal(raw, &existing); err != nil {
-			return false, "", "", fmt.Errorf("%s is not valid JSON; refusing to touch it: %v", path, err)
+		if err := decodeSettings(raw, &existing); err != nil {
+			return nil, fmt.Errorf("%s is not valid JSON; refusing to touch it: %v", path, err)
 		}
 	case os.IsNotExist(err):
 		// fresh repo: start from an empty settings object
 	default:
-		return false, "", "", err
+		return nil, err
 	}
 
 	beforeRaw, err := json.MarshalIndent(existing, "", "  ")
 	if err != nil {
-		return false, "", "", err
+		return nil, err
 	}
 
 	hooksMap, ok := existing["hooks"].(map[string]any)
@@ -68,20 +80,64 @@ func Install(repoRoot string) (modified bool, before, after string, err error) {
 		added = true
 	}
 	if !added {
-		return false, string(beforeRaw), string(beforeRaw), nil
+		return &Plan{Path: path, Before: string(beforeRaw), After: string(beforeRaw)}, nil
 	}
 
 	afterRaw, err := json.MarshalIndent(existing, "", "  ")
 	if err != nil {
+		return nil, err
+	}
+	return &Plan{
+		Path:     path,
+		Before:   string(beforeRaw),
+		After:    string(afterRaw),
+		Modified: true,
+		content:  append(afterRaw, '\n'),
+	}, nil
+}
+
+// Write commits a prepared merge. It is a no-op when both hooks already exist.
+func (p *Plan) Write() error {
+	if !p.Modified {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p.Path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p.Path, p.content, 0o644)
+}
+
+// Install merges the two hook groups into settings.json in one step and
+// reports whether the file changed. Callers that preview the diff first use
+// Prepare and Write.
+func Install(repoRoot string) (modified bool, before, after string, err error) {
+	plan, err := Prepare(repoRoot)
+	if err != nil {
 		return false, "", "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := plan.Write(); err != nil {
 		return false, "", "", err
 	}
-	if err := os.WriteFile(path, append(afterRaw, '\n'), 0o644); err != nil {
-		return false, "", "", err
+	return plan.Modified, plan.Before, plan.After, nil
+}
+
+// decodeSettings decodes settings with UseNumber so large integers such as a
+// snowflake seed round-trip with their exact digits instead of being rounded
+// through float64 while re-marshaling.
+func decodeSettings(raw []byte, out *map[string]any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(out); err != nil {
+		return err
 	}
-	return true, string(beforeRaw), string(afterRaw), nil
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("multiple JSON values")
+		}
+		return err
+	}
+	return nil
 }
 
 // Installed reports whether both hook lines are already present.
