@@ -300,7 +300,7 @@
           "zh": "记录第一枚墓碑",
           "en": "Record the first tombstone"
         },
-        "code": "deadend record\n# 或全 flags:\ndeadend record --approach \"use client-side token refresh\" \\\n  --scope internal/auth/token.go,TestTokenRefresh \\\n  --kind failing_test \\\n  --locator \"go test ./internal/auth -run TestTokenRefresh\" \\\n  --file test-output.txt"
+        "code": "deadend record\n# 或全 flags(先捕获失败输出):\ngo test ./internal/auth -run TestTokenRefresh > test-output.txt 2>&1 || true\ndeadend record --approach \"use client-side token refresh\" \\\n  --scope internal/auth/token.go,TestTokenRefresh \\\n  --kind failing_test \\\n  --locator \"go test ./internal/auth -run TestTokenRefresh\" \\\n  --file test-output.txt"
       },
       {
         "title": {

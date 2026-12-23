@@ -97,6 +97,9 @@ func (t *Tombstone) Validate() error {
 	if len(t.ID) != 8 {
 		return fmt.Errorf("id %q: want 8 hex chars", t.ID)
 	}
+	if _, err := hex.DecodeString(t.ID); err != nil {
+		return fmt.Errorf("id %q: want 8 hex chars", t.ID)
+	}
 	switch {
 	case t.Approach == "":
 		return fmt.Errorf("approach is required")

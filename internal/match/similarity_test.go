@@ -104,6 +104,7 @@ func TestTokenizeUnicodeScope(t *testing.T) {
 		want []string
 	}{
 		{"刷新逻辑.go", []string{"刷新逻辑"}},
+		{"刷新Logic.go", []string{"刷新", "logic"}},
 		{"fix 刷新逻辑.go", []string{"fix", "刷新逻辑"}},
 		{"refresh_logic.go", []string{"refresh", "logic"}},
 	}

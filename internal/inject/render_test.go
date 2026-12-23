@@ -107,6 +107,28 @@ func TestBlockNeverFloodsContext(t *testing.T) {
 	}
 }
 
+func TestBlockRespectsCapIncludingClosingTag(t *testing.T) {
+	// Sweep excerpt sizes across the drop boundary: every rendered block,
+	// including the closing tag and omitted-count note, must stay under the cap.
+	for excerptLen := 1; excerptLen <= 250; excerptLen++ {
+		var entries []ledger.Entry
+		for i := 0; i < 12; i++ {
+			e := entry("approach for the cap boundary", []string{"token", "refresh"}, "2026-10-10")
+			e.Ordinal = i + 1
+			e.Tombstone.ID = ledger.NewID(e.Tombstone.Approach, e.Tombstone.Evidence.Locator+string(rune('a'+i)))
+			e.Tombstone.Evidence.Excerpt = strings.Repeat("x", excerptLen)
+			entries = append(entries, e)
+		}
+		got := Block(entries, "token refresh", today)
+		if n := len([]rune(got)); n > MaxBlockRunes {
+			t.Fatalf("excerpt len %d: block is %d runes, cap is %d", excerptLen, n, MaxBlockRunes)
+		}
+		if !strings.Contains(got, "</deadend-ledger>") {
+			t.Fatalf("excerpt len %d: block is not closed:\n%s", excerptLen, got)
+		}
+	}
+}
+
 func TestRenderCollapsesMultilineExcerpt(t *testing.T) {
 	e := entry("use client-side token refresh", []string{"token", "refresh"}, "2026-10-10")
 	e.Tombstone.Evidence.Excerpt = "--- FAIL: TestTokenRefresh\n    token_test.go:11:\trefresh loop re-entered\nFAIL"

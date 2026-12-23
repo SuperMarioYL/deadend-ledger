@@ -94,12 +94,13 @@ func trimFileSuffix(w string) string {
 
 // splitCamel inserts a boundary at lower→upper transitions and at
 // acronym→word transitions, so TestTokenRefresh tokenizes as test / token /
-// refresh and ParseJSONResponse as parse / json / response.
+// refresh and ParseJSONResponse as parse / json / response. Letter cases are
+// Unicode-aware, so a mixed CJK/camel key such as 刷新Logic splits as 刷新/logic.
 func splitCamel(w string) []string {
 	runes := []rune(w)
 	hasUpper := false
 	for _, r := range runes {
-		if r >= 'A' && r <= 'Z' {
+		if unicode.IsUpper(r) {
 			hasUpper = true
 			break
 		}
@@ -111,9 +112,9 @@ func splitCamel(w string) []string {
 	start := 0
 	for i := 1; i < len(runes); i++ {
 		prev, cur := runes[i-1], runes[i]
-		boundary := prev >= 'a' && prev <= 'z' && cur >= 'A' && cur <= 'Z'
-		if !boundary && prev >= 'A' && prev <= 'Z' && cur >= 'A' && cur <= 'Z' &&
-			i+1 < len(runes) && runes[i+1] >= 'a' && runes[i+1] <= 'z' {
+		boundary := unicode.IsLetter(prev) && !unicode.IsUpper(prev) && unicode.IsUpper(cur)
+		if !boundary && unicode.IsUpper(prev) && unicode.IsUpper(cur) &&
+			i+1 < len(runes) && unicode.IsLower(runes[i+1]) {
 			boundary = true // end of an acronym run: ...ED|Case
 		}
 		if boundary {

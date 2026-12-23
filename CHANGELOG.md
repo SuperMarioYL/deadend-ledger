@@ -48,6 +48,24 @@ demo record that prove the core promise.
   integers and unknown fields are preserved exactly. A literal `null` settings
   file is refused instead of panicking.
 
+### Polish
+
+- **Tombstone ids are validated as 8 hex characters**, matching the schema
+  error, so a hand-edited id that is not a short hash is rejected on append and
+  load.
+- **The injection cap counts the closing tag.** The 2400-rune block budget now
+  reserves the closing `</deadend-ledger>` line and the exact omitted-count
+  note, so a block at the boundary never exceeds the hard cap.
+- **Mixed CJK and camelCase scope keys split on case boundaries**, so
+  `刷新Logic.go` tokenizes as `刷新` + `logic` like its ASCII counterparts.
+- **CLI messages print `.deadend/ledger.jsonl` with forward slashes on every
+  platform.**
+- **The README quickstart is self-contained**: it captures the failing
+  `go test` output to `test-output.txt` before `record --file`, and its
+  `review`/`revive` example shows the output from those exact steps. The demo
+  transcript notes the abbreviated capture path and the machine-dependent
+  `go test` timing.
+
 ### Docs and site
 
 - README pair, `docs/demo-results.json`, live demo transcript and site content

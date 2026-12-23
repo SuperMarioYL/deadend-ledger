@@ -186,6 +186,18 @@ func TestValidateRevivedRequiresCondition(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsNonHexID(t *testing.T) {
+	ts := validTombstone("use client auth", "go test ./internal/auth")
+	ts.ID = "zzzzzzzz"
+	if err := ts.Validate(); err == nil || !strings.Contains(err.Error(), "hex") {
+		t.Fatalf("a non-hex id must be rejected, got %v", err)
+	}
+	ts.ID = "deadbeef"
+	if err := ts.Validate(); err != nil {
+		t.Fatalf("a hex id should validate: %v", err)
+	}
+}
+
 func TestValidateRejectsOversizedFields(t *testing.T) {
 	valid := validTombstone("use client auth", "go test ./internal/auth")
 	valid.ID = NewID(valid.Approach, valid.Evidence.Locator)

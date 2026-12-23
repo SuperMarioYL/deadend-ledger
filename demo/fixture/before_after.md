@@ -2,7 +2,7 @@
 
 这是 deadend-ledger 的演示夹具:`authservice` 是一个 token 刷新方案已经失败过两次的小仓库。同一份夹具跑两遍 —— 第一遍没有台账,第二遍有一枚墓碑。
 
-> 说明:文中 agent 的对白是夹具脚本,用来展示注入机制的设计行为;所有 `deadend` 命令输出均为真实运行结果,可由 [examples/fixture-demo.sh](../../examples/fixture-demo.sh) 逐步复现。仓库内置的 `TestTokenRefresh` 会真实失败,记录墓碑时的证据摘录直接取自真实 `go test` 输出,所以证据定位符随时可以机器验证。
+> 说明:文中 agent 的对白是夹具脚本,用来展示注入机制的设计行为;所有 `deadend` 命令输出均为真实运行结果,可由 [examples/fixture-demo.sh](../../examples/fixture-demo.sh) 逐步复现。仓库内置的 `TestTokenRefresh` 会真实失败,记录墓碑时的证据摘录直接取自真实 `go test` 输出,所以证据定位符随时可以机器验证。脚本把捕获的失败输出写在夹具仓库外的临时目录(`$WORK/token-fail.txt`),下文命令为可读性简写为 `--file token-fail.txt`;`go test` 输出末尾的耗时(如 `0.328s`)随每次运行和机器变化。
 
 场景:上个会话里,agent 提出了「client-side token refresh」方案,`go test ./internal/auth -run TestTokenRefresh` 失败:
 

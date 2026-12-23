@@ -18,6 +18,8 @@ import (
 // injection can never flood planning context.
 const MaxBlockRunes = 2400
 
+const closingTag = "</deadend-ledger>\n"
+
 // Match is a tombstone that cleared the threshold, with its ledger ordinal
 // and score.
 type Match struct {
@@ -54,7 +56,9 @@ func Render(matches []Match) string {
 	fmt.Fprintf(&b, "The following approach(es) already failed in this repo. Do NOT retry them unless the revive condition now holds.\n\n")
 
 	shown, omitted := 0, 0
-	reserve := len(closingNote(9999)) // always keep room for the closing note
+	// Always keep room for the exact omitted-count note and the closing tag so
+	// the finished block never exceeds MaxBlockRunes.
+	reserve := utf8.RuneCountInString(closingNote(len(matches))) + utf8.RuneCountInString(closingTag)
 	for _, m := range matches {
 		candidate := renderTombstone(m)
 		if utf8.RuneCountInString(b.String())+utf8.RuneCountInString(candidate)+reserve > MaxBlockRunes {
@@ -67,7 +71,7 @@ func Render(matches []Match) string {
 	if omitted > 0 {
 		b.WriteString(closingNote(omitted))
 	}
-	b.WriteString("</deadend-ledger>\n")
+	b.WriteString(closingTag)
 	return b.String()
 }
 

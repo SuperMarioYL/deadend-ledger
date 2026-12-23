@@ -35,9 +35,9 @@ func LedgerPath(repoRoot string) string {
 }
 
 // RelativeLedgerPath is the ledger location as shown to a user working in
-// the repo root: ".deadend/ledger.jsonl".
+// the repo root: ".deadend/ledger.jsonl" on every platform.
 func RelativeLedgerPath() string {
-	return filepath.Join(DirName, FileName)
+	return DirName + "/" + FileName
 }
 
 // Open returns the store for a repo root. The file itself is created by Init.

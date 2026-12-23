@@ -71,9 +71,12 @@ cd your-repo
 deadend init
 ```
 
-**2. 智能体踩坑后,记录一枚墓碑** —— 直接跑 `deadend record` 会交互式提问:approach、scope(默认取本仓库改动的文件)、证据定位符、错误摘录(自动截到 400 字符)、可选的过期日期与复活条件。脚本化场景加 `--yes`(零提问、免确认),全量用 flags:
+**2. 智能体踩坑后,记录一枚墓碑** —— 直接跑 `deadend record` 会交互式提问:approach、scope(默认取本仓库改动的文件)、证据定位符、错误摘录(自动截到 400 字符)、可选的过期日期与复活条件。脚本化场景加 `--yes`(零提问、免确认),全量用 flags;先把失败输出存成 `test-output.txt`,再让 `--file` 读取它:
 
 ```bash
+# 捕获失败输出作为证据摘录(夹具示例)
+go test ./internal/auth -run TestTokenRefresh > test-output.txt 2>&1 || true
+
 deadend record \
   --approach "use client-side token refresh" \
   --scope internal/auth/token.go,TestTokenRefresh \
@@ -101,15 +104,16 @@ git add .deadend/ledger.jsonl .claude/settings.json
 git commit -m "record dead ends: client-side token refresh"
 ```
 
-**5. 每周巡检,条件成立时复活**:
+**5. 巡检台账,条件成立时复活**:
 
 ```bash
+# 刚记录完时巡检(年龄随 created_at 增长,刚记录时显示 recorded today)
 deadend review
-# 3 tombstone(s): 2 injecting, 1 past due, 0 expired, 0 revived
-# #3 [2a8b91d0] active · 35 days old · injecting
+# 1 tombstone(s): 1 injecting, 0 past due, 0 expired, 0 revived
+# #1 [2a8b91d0] active · recorded today · injecting
 
 deadend revive 2a8b91d0 --revive-when "the auth backend now accepts idempotent refresh"
-# tombstone #3 (2a8b91d0) revived — it stops injecting; revive when: ...
+# tombstone #1 (2a8b91d0) revived — it stops injecting; revive when: the auth backend now accepts idempotent refresh
 ```
 
 `revive` 不重写原行:它追加一条状态变更记录,台账始终是 append-only。同一方案复活后如果又失败,再次 `record` 会重新激活同一枚墓碑(ordinal 不变)。

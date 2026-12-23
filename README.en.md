@@ -71,9 +71,12 @@ cd your-repo
 deadend init
 ```
 
-**2. Record a tombstone when the agent hits the dead end** — plain `deadend record` asks interactively: approach, scope (defaulting to the files changed in this repo), the evidence locator, the error excerpt (capped at 400 chars), plus optional expiry and revive condition. Scripted runs add `--yes` (no prompts, no confirm) and pass everything as flags:
+**2. Record a tombstone when the agent hits the dead end** — plain `deadend record` asks interactively: approach, scope (defaulting to the files changed in this repo), the evidence locator, the error excerpt (capped at 400 chars), plus optional expiry and revive condition. Scripted runs add `--yes` (no prompts, no confirm) and pass everything as flags; save the failing output to `test-output.txt` first so `--file` can read it:
 
 ```bash
+# capture the failing output as the evidence excerpt (fixture example)
+go test ./internal/auth -run TestTokenRefresh > test-output.txt 2>&1 || true
+
 deadend record \
   --approach "use client-side token refresh" \
   --scope internal/auth/token.go,TestTokenRefresh \
@@ -101,15 +104,16 @@ git add .deadend/ledger.jsonl .claude/settings.json
 git commit -m "record dead ends: client-side token refresh"
 ```
 
-**5. Sweep weekly and revive when the condition holds**:
+**5. Sweep the ledger and revive when the condition holds**:
 
 ```bash
+# right after recording (age grows from created_at; a fresh record shows "recorded today")
 deadend review
-# 3 tombstone(s): 2 injecting, 1 past due, 0 expired, 0 revived
-# #3 [2a8b91d0] active · 35 days old · injecting
+# 1 tombstone(s): 1 injecting, 0 past due, 0 expired, 0 revived
+# #1 [2a8b91d0] active · recorded today · injecting
 
 deadend revive 2a8b91d0 --revive-when "the auth backend now accepts idempotent refresh"
-# tombstone #3 (2a8b91d0) revived — it stops injecting; revive when: ...
+# tombstone #1 (2a8b91d0) revived — it stops injecting; revive when: the auth backend now accepts idempotent refresh
 ```
 
 `revive` never rewrites the original line: it appends a status-transition record, so the ledger stays append-only. If the same approach fails again after a revive, recording it re-arms the same tombstone (same ordinal).
