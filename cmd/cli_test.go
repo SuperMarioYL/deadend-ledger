@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -258,6 +260,56 @@ func TestFixtureDemoEvidenceLocatorFails(t *testing.T) {
 		if !strings.Contains(doc, location) {
 			t.Fatalf("%s must record the real failing location %q", name, location)
 		}
+	}
+}
+
+// TestDemoReproductionIsScripted guards the two terminal reproducers: init
+// prompts for hook confirmation on a TTY, so both the fixture script and the
+// recording tape must pass --yes, and the recorded input hash must match the
+// shipped script.
+func TestDemoReproductionIsScripted(t *testing.T) {
+	scriptPath := filepath.Join("..", "examples", "fixture-demo.sh")
+	script, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), `"$BIN" init --yes`) {
+		t.Fatal("examples/fixture-demo.sh must run init with --yes so a TTY never blocks on the hook prompt")
+	}
+
+	tape, err := os.ReadFile(filepath.Join("..", "docs", "demo.tape"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(tape), "deadend init --yes") {
+		t.Fatal("docs/demo.tape must run init with --yes so the rendered GIF does not stall at the hook prompt")
+	}
+
+	var recorded struct {
+		Inputs []struct {
+			Path   string `json:"path"`
+			SHA256 string `json:"sha256"`
+		} `json:"inputs"`
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "docs", "demo-results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &recorded); err != nil {
+		t.Fatal(err)
+	}
+	sum := fmt.Sprintf("%x", sha256.Sum256(script))
+	found := false
+	for _, in := range recorded.Inputs {
+		if in.Path == "examples/fixture-demo.sh" {
+			found = true
+			if in.SHA256 != sum {
+				t.Fatalf("docs/demo-results.json input hash for %s is %s, want %s", in.Path, in.SHA256, sum)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("docs/demo-results.json must record the examples/fixture-demo.sh input hash")
 	}
 }
 

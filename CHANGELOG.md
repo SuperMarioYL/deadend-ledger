@@ -54,8 +54,15 @@ demo record that prove the core promise.
   error, so a hand-edited id that is not a short hash is rejected on append and
   load.
 - **The injection cap counts the closing tag.** The 2400-rune block budget now
-  reserves the closing `</deadend-ledger>` line and the exact omitted-count
-  note, so a block at the boundary never exceeds the hard cap.
+  reserves the closing `</deadend-ledger>` line and the omitted-count note
+  (sized for the widest case), so a block at the boundary never exceeds the
+  hard cap.
+- **The demo script and recording tape run `deadend init --yes`.** The
+  documented reproducers no longer block on init's hook confirmation prompt on
+  a terminal, so `examples/fixture-demo.sh` leaves the hooks installed and
+  re-rendering `docs/demo.tape` follows the recorded steps. `assets/demo.gif`
+  was re-rendered from the updated tape, and `docs/demo-results.json` records
+  the refreshed script hash.
 - **Mixed CJK and camelCase scope keys split on case boundaries**, so
   `刷新Logic.go` tokenizes as `刷新` + `logic` like its ASCII counterparts.
 - **CLI messages print `.deadend/ledger.jsonl` with forward slashes on every
@@ -71,7 +78,7 @@ demo record that prove the core promise.
 - README pair, `docs/demo-results.json`, live demo transcript and site content
   refreshed to 0.3.0, including the record size limits and past-due expiry rule.
 
-## v0.2.0 — 2026-11-20
+## v0.2.0 — 2026-11-19
 
 The review/revive lifecycle announced for v0.1 is implemented, and three
 ledger-safety defects found in the shipped v0.1 code are fixed.

@@ -86,8 +86,8 @@ if (cd "$FIXTURE" && go test ./internal/auth -run TestTokenRefresh -count=1) > "
   exit 1
 fi
 
-echo '$ deadend init'
-"$BIN" init
+echo '$ deadend init --yes'
+"$BIN" init --yes
 echo
 echo '$ deadend record --approach "cache access tokens on disk at ~/.authcache" ...'
 "$BIN" record \

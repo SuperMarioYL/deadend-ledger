@@ -4,12 +4,12 @@
   "inputs": [
     {
       "path": "examples/fixture-demo.sh",
-      "sha256": "e4ab8479a2f508fc6146eb6a2bd64a1bfd5b983a342bbc6ebb1cc0d96d0bd0ea"
+      "sha256": "9eaac17b51bea0ef676e53571c226a3e08fc14bfa87fbbf7987d93022d991bac"
     }
   ],
   "steps": [
     {
-      "command": "deadend init",
+      "command": "deadend init --yes",
       "output": "created .deadend/ledger.jsonl\nmerging hook lines into .claude/settings.json:\n- {}\n+ {\n+   \"hooks\": {\n+     \"SessionStart\": [\n+       {\n+         \"hooks\": [\n+           {\n+             \"command\": \"deadend inject\",\n+             \"timeout\": 10,\n+             \"type\": \"command\"\n+           }\n+         ],\n+         \"matcher\": \"startup|resume|clear\"\n+       }\n+     ],\n+     \"UserPromptSubmit\": [\n+       {\n+         \"hooks\": [\n+           {\n+             \"command\": \"deadend inject\",\n+             \"timeout\": 10,\n+             \"type\": \"command\"\n+           }\n+         ]\n+       }\n+     ]\n+   }\n+ }\n\nnext: when the agent hits a dead end, capture it with `deadend record`",
       "label": "init the fixture repo"
     },

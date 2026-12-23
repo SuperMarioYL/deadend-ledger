@@ -56,8 +56,8 @@ func Render(matches []Match) string {
 	fmt.Fprintf(&b, "The following approach(es) already failed in this repo. Do NOT retry them unless the revive condition now holds.\n\n")
 
 	shown, omitted := 0, 0
-	// Always keep room for the exact omitted-count note and the closing tag so
-	// the finished block never exceeds MaxBlockRunes.
+	// Always keep room for the omitted-count note (sized for the widest case)
+	// and the closing tag so the finished block never exceeds MaxBlockRunes.
 	reserve := utf8.RuneCountInString(closingNote(len(matches))) + utf8.RuneCountInString(closingTag)
 	for _, m := range matches {
 		candidate := renderTombstone(m)

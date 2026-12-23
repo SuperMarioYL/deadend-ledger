@@ -8,7 +8,7 @@ Set Theme Dracula
 Set TypingSpeed 10ms
 
 # Build the binary and put it on PATH for the session.
-Type "go build -o /tmp/dd-demo/deadend . && export PATH=/tmp/dd-demo:$PATH"
+Type "mkdir -p /tmp/dd-demo && go build -o /tmp/dd-demo/deadend . && export PATH=/tmp/dd-demo:$PATH"
 Enter
 Sleep 2s
 Type "deadend --version"
@@ -16,12 +16,13 @@ Enter
 Sleep 1s
 
 # A repo where the client-side token-refresh approach already failed twice.
-Type "mkdir -p /tmp/dd-demo/repo/internal/auth && cd /tmp/dd-demo/repo && git init -q ."
+Type "rm -rf /tmp/dd-demo/repo && mkdir -p /tmp/dd-demo/repo/internal/auth && cd /tmp/dd-demo/repo && git init -q ."
 Enter
 Sleep 1s
 
-# init: create the ledger and merge the Claude Code hook lines (diff first).
-Type "deadend init"
+# init: create the ledger and merge the Claude Code hook lines (diff first;
+# --yes writes the hooks after printing the diff instead of waiting on a prompt).
+Type "deadend init --yes"
 Enter
 Sleep 3s
 
@@ -33,9 +34,6 @@ Type "use client-side token refresh"
 Enter
 Sleep 1s
 Type "internal/auth/token.go,TestTokenRefresh"
-Enter
-Sleep 1s
-Type ""
 Enter
 Sleep 1s
 Type "go test ./internal/auth -run TestTokenRefresh"
